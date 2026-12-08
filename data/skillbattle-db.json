@@ -1,0 +1,192 @@
+{
+  "adminAccount": {
+    "id": "adm-1795918093899",
+    "name": "Temp Admin",
+    "email": "temp.admin@skillbattle.app",
+    "passwordHash": "07d2293f918757ca10a0a4642f38bc1c7548d868c35c826a5f1793549fa84c16a4db7eb5be82ebf2b3a05798fc51f49b7d8b01176876d71dd494bda42654ad2f",
+    "salt": "1a7db14485934292943e2554020860af",
+    "role": "admin",
+    "claimedAt": "2026-11-29T02:08:13.899Z"
+  },
+  "adminAccounts": [
+    {
+      "id": "adm-1795918093899",
+      "name": "Temp Admin",
+      "email": "temp.admin@skillbattle.app",
+      "passwordHash": "07d2293f918757ca10a0a4642f38bc1c7548d868c35c826a5f1793549fa84c16a4db7eb5be82ebf2b3a05798fc51f49b7d8b01176876d71dd494bda42654ad2f",
+      "salt": "1a7db14485934292943e2554020860af",
+      "role": "admin",
+      "claimedAt": "2026-11-29T02:08:13.899Z"
+    }
+  ],
+  "players": [],
+  "matches": [],
+  "withdrawals": [],
+  "deposits": [],
+  "appSettings": {
+    "maintenanceMode": false,
+    "registrationsEnabled": true,
+    "minWithdrawal": 20,
+    "maxWithdrawal": 10000,
+    "merchantUpiId": "merchant@upi",
+    "upiLabel": "SkillBattle UPI",
+    "supportEmail": "support@skillbattle.app",
+    "supportTelegram": "https://t.me/skillbattle_support",
+    "referralFriendBonus": 15,
+    "referralOwnerBonus": 10,
+    "promoChallengeReward": 250,
+    "autoVerifyDeposits": false
+  },
+  "paymentSettings": {
+    "upiEnabled": true,
+    "upiId": "merchant@upi",
+    "merchantName": "SkillBattle UPI",
+    "pageTitle": "Add Coins via UPI",
+    "pageSubtitle": "Scan QR or pay via any UPI app for fast coin verification",
+    "paymentInstructions": "1. Scan the QR code or copy the UPI ID above.\n2. Pay the exact INR amount shown using PhonePe, Google Pay, Paytm, or BHIM.\n3. Copy your 12-digit UTR / Transaction Reference ID and submit below.",
+    "confirmationInstructions": "Enter your 12-digit UTR / Transaction ID carefully. Coins are credited to your wallet after verification.",
+    "supportContact": "support@skillbattle.app",
+    "minAddCoins": 100,
+    "maxAddCoins": 50000,
+    "coinsPerRupee": 10,
+    "showQrCode": true,
+    "showPayNowButton": true,
+    "showDownloadQrButton": true,
+    "updatedAt": "2026-11-29T02:03:34.025Z"
+  },
+  "categories": [
+    {
+      "id": "cat-battle-royale",
+      "slug": "battle-royale",
+      "title": "BATTLE ROYALE",
+      "shortTag": "48 Players · Full Map",
+      "accentGradient": "from-amber-500/80 via-orange-600/60 to-zinc-950",
+      "artVariant": "battle",
+      "badgeLabel": "FREE FIRE INDIA"
+    },
+    {
+      "id": "cat-ff-survival",
+      "slug": "ff-survival",
+      "title": "FF SURVIVAL",
+      "shortTag": "Last Man Standing",
+      "accentGradient": "from-cyan-500/80 via-blue-700/60 to-zinc-950",
+      "artVariant": "yellow",
+      "badgeLabel": "FREE FIRE INDIA"
+    },
+    {
+      "id": "cat-loss-heal-lw",
+      "slug": "loss-heal-lw",
+      "title": "LOSS/HEAL LW",
+      "shortTag": "Lone Wolf Special",
+      "accentGradient": "from-rose-600/80 via-red-700/60 to-zinc-950",
+      "artVariant": "promo",
+      "badgeLabel": "FREE FIRE INDIA"
+    },
+    {
+      "id": "cat-cs-lw-1v1",
+      "slug": "cs-lw-1v1",
+      "title": "CS/LW 1V1",
+      "shortTag": "1v1 Custom Room",
+      "accentGradient": "from-zinc-600/80 via-neutral-800/60 to-black",
+      "artVariant": "headshot",
+      "badgeLabel": "FREE FIRE INDIA"
+    },
+    {
+      "id": "cat-cs-lw-2v2",
+      "slug": "cs-lw-2v2",
+      "title": "CS/LW 2V2",
+      "shortTag": "Duo Clash Squad",
+      "accentGradient": "from-sky-500/80 via-indigo-800/60 to-zinc-950",
+      "artVariant": "headshot",
+      "badgeLabel": "FREE FIRE INDIA"
+    },
+    {
+      "id": "cat-10-only",
+      "slug": "10-only",
+      "title": "₹10 ONLY",
+      "shortTag": "Quick ₹10 Entry",
+      "accentGradient": "from-emerald-500/80 via-teal-800/60 to-zinc-950",
+      "artVariant": "yellow",
+      "badgeLabel": "FREE FIRE INDIA"
+    },
+    {
+      "id": "cat-only-head-1v1",
+      "slug": "only-head-1v1",
+      "title": "ONLY HEAD 1V1",
+      "shortTag": "Headshot Only Mode",
+      "accentGradient": "from-blue-600/80 via-violet-800/60 to-zinc-950",
+      "artVariant": "headshot",
+      "badgeLabel": "FREE FIRE INDIA"
+    },
+    {
+      "id": "cat-only-head-2v2",
+      "slug": "only-head-2v2",
+      "title": "ONLY HEAD 2V2",
+      "shortTag": "2v2 Headshot Rules",
+      "accentGradient": "from-red-600/80 via-rose-900/60 to-zinc-950",
+      "artVariant": "promo",
+      "badgeLabel": "FREE FIRE INDIA"
+    },
+    {
+      "id": "cat-low-mix-2v2",
+      "slug": "low-mix-2v2",
+      "title": "LOW MIX 2V2",
+      "shortTag": "2v2 Balanced Guns",
+      "accentGradient": "from-amber-400/80 via-yellow-700/60 to-zinc-950",
+      "artVariant": "battle",
+      "badgeLabel": "FREE FIRE INDIA"
+    },
+    {
+      "id": "cat-gun-pro",
+      "slug": "gun-pro",
+      "title": "GUN PRO",
+      "shortTag": "Weapon Mastery",
+      "accentGradient": "from-indigo-500/80 via-blue-900/60 to-zinc-950",
+      "artVariant": "headshot",
+      "badgeLabel": "FREE FIRE INDIA"
+    },
+    {
+      "id": "cat-cs-4v4",
+      "slug": "cs-4v4",
+      "title": "CS 4V4",
+      "shortTag": "Squad 4v4 Battle",
+      "accentGradient": "from-orange-500/80 via-red-800/60 to-zinc-950",
+      "artVariant": "promo",
+      "badgeLabel": "FREE FIRE INDIA"
+    },
+    {
+      "id": "cat-free-match",
+      "slug": "free-match",
+      "title": "FREE MATCH",
+      "shortTag": "₹0 Entry · Win Coins",
+      "accentGradient": "from-sky-400/80 via-cyan-800/60 to-zinc-950",
+      "artVariant": "battle",
+      "badgeLabel": "FREE FIRE INDIA"
+    },
+    {
+      "id": "cat-giveaway-sc",
+      "slug": "giveaway-x-sc",
+      "title": "GIVEAWAY X SC",
+      "shortTag": "Mega Prize Pool",
+      "accentGradient": "from-purple-500/80 via-fuchsia-900/60 to-zinc-950",
+      "artVariant": "yellow",
+      "badgeLabel": "FREE FIRE INDIA"
+    },
+    {
+      "id": "cat-pvt-contest",
+      "slug": "pvt-contest",
+      "title": "PVT CONTEST",
+      "shortTag": "Private 1v1 / 2v2 / 4v4",
+      "accentGradient": "from-emerald-600/80 via-zinc-800/60 to-black",
+      "artVariant": "headshot",
+      "badgeLabel": "PRIVATE ROOM",
+      "isPrivateContest": true
+    }
+  ],
+  "banners": [],
+  "announcements": [],
+  "notifications": [],
+  "promoSubmissions": [],
+  "tickets": [],
+  "feedbacks": []
+}
