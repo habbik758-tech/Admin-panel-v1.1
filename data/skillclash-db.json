@@ -198,7 +198,12 @@
     "promoChallengeReward": 250,
     "autoVerifyDeposits": false,
     "aboutContent": "SkillBattle (Zonex Arena) is India’s competitive mobile esports tournament platform for Battle Royale, Clash Squad, Lone Wolf, and Private Contests with instant UPI payouts and verified FairPlay lobbies.",
-    "termsContent": "1. FairPlay Only: Hacking, teaming, emulator bypass, or third-party tools lead to permanent ban and balance forfeiture.\n2. Wallet & Withdrawals: Only Winning Money earned from tournaments is eligible for withdrawal; deposited or bonus coins are for tournament entry.\n3. Match Timings: Room ID & Password are revealed prior to match start. Late entries are non-refundable.\n4. Admin Decisions: Tournament verification and dispute resolution by Administrators are final."
+    "termsContent": "1. FairPlay Only: Hacking, teaming, emulator bypass, or third-party tools lead to permanent ban and balance forfeiture.\n2. Wallet & Withdrawals: Only Winning Money earned from tournaments is eligible for withdrawal; deposited or bonus coins are for tournament entry.\n3. Match Timings: Room ID & Password are revealed prior to match start. Late entries are non-refundable.\n4. Admin Decisions: Tournament verification and dispute resolution by Administrators are final.",
+    "privacyPolicyContent": "1. Information We Collect: ZoneX Arena collects your account details (name, email address, mobile number, date of birth, and game ID) solely to verify eligibility, manage tournaments, and process wallet transactions.\n2. Age & Eligibility Verification: Your Date of Birth is used to verify eligibility for age-restricted tournaments and payment features configured by the platform.\n3. Consent & Communications: Mandatory acceptance of our Terms of Service and Privacy Policy is required for account creation. Promotional or marketing notifications are optional and managed separately.\n4. Data Protection: Account credentials are encrypted and never sold to third parties. Contact support to request account review or deletion.",
+    "termsVersion": "1.0",
+    "privacyVersion": "1.0",
+    "minAgeRequirement": null,
+    "paymentMinAge": null
   },
   "categories": [
     {
@@ -1377,5 +1382,6 @@
     "salt": "1a7db14485934292943e2554020860af",
     "role": "admin",
     "claimedAt": "2026-11-29T02:08:13.899Z"
-  }
+  },
+  "consentRecords": []
 }

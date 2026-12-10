@@ -834,6 +834,26 @@ export const PlayerManagementView: React.FC<PlayerManagementViewProps> = ({
                             {(selectedPlayer.referralEarnings ?? 0).toLocaleString('en-IN')}
                           </span>
                         </div>
+                        <div>
+                          <span className="text-slate-400">Date of Birth:</span>{' '}
+                          <span className="font-mono text-slate-200">{selectedPlayer.dateOfBirth || '—'}</span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400">Legal Consent:</span>{' '}
+                          <span className="text-slate-200">
+                            {selectedPlayer.legalAcceptedAt
+                              ? `Terms v${selectedPlayer.termsVersionAccepted || '1.0'} · Privacy v${
+                                  selectedPlayer.privacyVersionAccepted || '1.0'
+                                } (${new Date(selectedPlayer.legalAcceptedAt).toLocaleDateString()})`
+                              : 'Not recorded'}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400">Marketing Consent (Optional):</span>{' '}
+                          <span className={selectedPlayer.marketingConsent ? 'text-emerald-400' : 'text-slate-400'}>
+                            {selectedPlayer.marketingConsent ? 'Opted In' : 'Not Opted In'}
+                          </span>
+                        </div>
                         {selectedPlayer.restricted && (
                           <div className="sm:col-span-2 px-3 py-2 rounded-lg bg-amber-950/40 border border-amber-800/60 text-amber-200 flex items-center gap-2">
                             <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />

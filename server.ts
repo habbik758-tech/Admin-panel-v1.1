@@ -73,6 +73,16 @@ interface StoredUser {
   savedGameUid?: string;
   referredCount: number;
   referralEarnings: number;
+  googleId?: string;
+  authProvider?: 'password' | 'google' | 'guest';
+  termsVersionAccepted?: string;
+  privacyVersionAccepted?: string;
+  legalAcceptedAt?: string;
+  marketingConsent?: boolean;
+  marketingConsentAt?: string;
+  optionalPermissions?: {
+    marketingUpdates?: boolean;
+  };
   passwordHash: string;
   passwordSalt: string;
   isDemoAccount?: boolean;
@@ -147,6 +157,8 @@ interface UnifiedMatch {
   resultsStatus?: 'NONE' | 'DRAFT' | 'PUBLISHED';
   results?: MatchResultRow[];
   gameRule?: string;
+  ageRestricted?: boolean;
+  minAge?: number | null;
   joinedUsers: JoinedUserEntry[];
 }
 
@@ -279,6 +291,13 @@ interface AppControlSettings {
   autoVerifyDeposits?: boolean;
   aboutContent?: string;
   termsContent?: string;
+  privacyPolicyContent?: string;
+  termsVersion?: string;
+  privacyVersion?: string;
+  termsUpdatedAt?: string;
+  privacyUpdatedAt?: string;
+  minAgeRequirement?: number | null;
+  paymentMinAge?: number | null;
 }
 
 interface TournamentCategory {
@@ -370,6 +389,23 @@ interface AuditLogEntry {
   createdAt: string;
 }
 
+interface ConsentRecord {
+  id: string;
+  userId: string;
+  registrationMethod: 'password' | 'google' | 'guest' | 'update';
+  acceptedTerms: boolean;
+  termsVersion: string;
+  acceptedPrivacy: boolean;
+  privacyVersion: string;
+  acceptedAt: string;
+  marketingConsent: boolean;
+  marketingConsentAt?: string;
+  optionalPermissions?: {
+    marketingUpdates?: boolean;
+  };
+  userAgent?: string;
+}
+
 interface DatabaseSchema {
   adminAccount: StoredAdmin | null;
   adminAccounts?: StoredAdmin[];
@@ -391,6 +427,7 @@ interface DatabaseSchema {
   promoSubmissions: PromoSubmission[];
   tickets: SupportTicket[];
   auditLogs: AuditLogEntry[];
+  consentRecords?: ConsentRecord[];
   appSettings: AppControlSettings;
   paymentSettings: PaymentSettings;
 }
@@ -409,6 +446,8 @@ const DEFAULT_ABOUT_CONTENT =
   'SkillBattle (Zonex Arena) is India’s competitive mobile esports tournament platform for Battle Royale, Clash Squad, Lone Wolf, and Private Contests with instant UPI payouts and verified FairPlay lobbies.';
 const DEFAULT_TERMS_CONTENT =
   '1. FairPlay Only: Hacking, teaming, emulator bypass, or third-party tools lead to permanent ban and balance forfeiture.\n2. Wallet & Withdrawals: Only Winning Money earned from tournaments is eligible for withdrawal; deposited or bonus coins are for tournament entry.\n3. Match Timings: Room ID & Password are revealed prior to match start. Late entries are non-refundable.\n4. Admin Decisions: Tournament verification and dispute resolution by Administrators are final.';
+const DEFAULT_PRIVACY_POLICY_CONTENT =
+  '1. Information We Collect: ZoneX Arena collects your account details (name, email address, mobile number, date of birth, and game ID) solely to verify eligibility, manage tournaments, and process wallet transactions.\n2. Age & Eligibility Verification: Your Date of Birth is used to verify eligibility for age-restricted tournaments and payment features configured by the platform.\n3. Consent & Communications: Mandatory acceptance of our Terms of Service and Privacy Policy is required for account creation. Promotional or marketing notifications are optional and managed separately.\n4. Data Protection: Account credentials are encrypted and never sold to third parties. Contact support to request account review or deletion.';
 
 const DEFAULT_APP_SETTINGS: AppControlSettings = {
   maintenanceMode: false,
@@ -435,6 +474,11 @@ const DEFAULT_APP_SETTINGS: AppControlSettings = {
   autoVerifyDeposits: false,
   aboutContent: DEFAULT_ABOUT_CONTENT,
   termsContent: DEFAULT_TERMS_CONTENT,
+  privacyPolicyContent: DEFAULT_PRIVACY_POLICY_CONTENT,
+  termsVersion: '1.0',
+  privacyVersion: '1.0',
+  minAgeRequirement: null,
+  paymentMinAge: null,
 };
 
 const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
@@ -776,6 +820,111 @@ function syncUserBalances(user: StoredUser): void {
   user.coins = Math.round(user.balance);
 }
 
+function parseDateOfBirth(
+  raw: unknown
+): { ok: true; isoDate: string; age: number } | { ok: false; error: string } {
+  if (typeof raw !== 'string' || !raw.trim()) {
+    return { ok: false, error: 'Date of Birth is required (YYYY-MM-DD).' };
+  }
+  const trimmed = raw.trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (!match) {
+    return { ok: false, error: 'Please enter a valid Date of Birth in YYYY-MM-DD format.' };
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  if (
+    Number.isNaN(parsed.getTime()) ||
+    parsed.getUTCFullYear() !== year ||
+    parsed.getUTCMonth() + 1 !== month ||
+    parsed.getUTCDate() !== day
+  ) {
+    return { ok: false, error: 'Please enter a valid calendar Date of Birth.' };
+  }
+  const now = new Date();
+  const nowY = now.getUTCFullYear();
+  const nowM = now.getUTCMonth() + 1;
+  const nowD = now.getUTCDate();
+  if (year > nowY || (year === nowY && (month > nowM || (month === nowM && day > nowD)))) {
+    return { ok: false, error: 'Date of Birth cannot be in the future.' };
+  }
+  let age = nowY - year;
+  if (nowM < month || (nowM === month && nowD < day)) {
+    age -= 1;
+  }
+  if (age < 0 || age > 120) {
+    return { ok: false, error: 'Please enter a valid Date of Birth.' };
+  }
+  return { ok: true, isoDate: trimmed, age };
+}
+
+function getConfiguredMinAge(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  const n = Math.floor(Number(raw));
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return Math.min(100, n);
+}
+
+function getTournamentRequiredAge(db: DatabaseSchema, match?: UnifiedMatch): number | null {
+  const globalAge = getConfiguredMinAge(db.appSettings?.minAgeRequirement) ?? 0;
+  const matchAge = getConfiguredMinAge(match?.minAge) ?? 0;
+  const effective = Math.max(globalAge, matchAge);
+  return effective > 0 ? effective : null;
+}
+
+function getPaymentRequiredAge(db: DatabaseSchema): number | null {
+  const globalAge = getConfiguredMinAge(db.appSettings?.minAgeRequirement) ?? 0;
+  const payAge = getConfiguredMinAge(db.appSettings?.paymentMinAge) ?? 0;
+  const effective = Math.max(globalAge, payAge);
+  return effective > 0 ? effective : null;
+}
+
+function recordUserConsent(
+  db: DatabaseSchema,
+  user: StoredUser,
+  options: {
+    registrationMethod: ConsentRecord['registrationMethod'];
+    marketingConsent: boolean;
+    userAgent?: string;
+    nowIso?: string;
+  }
+): ConsentRecord {
+  const nowIso = options.nowIso || new Date().toISOString();
+  const termsVersion = (db.appSettings?.termsVersion || '1.0').trim() || '1.0';
+  const privacyVersion = (db.appSettings?.privacyVersion || '1.0').trim() || '1.0';
+  const marketing = Boolean(options.marketingConsent);
+
+  const record: ConsentRecord = {
+    id: `cons-${crypto.randomUUID().slice(0, 10)}`,
+    userId: user.id,
+    registrationMethod: options.registrationMethod,
+    acceptedTerms: true,
+    termsVersion,
+    acceptedPrivacy: true,
+    privacyVersion,
+    acceptedAt: nowIso,
+    marketingConsent: marketing,
+    marketingConsentAt: marketing ? nowIso : undefined,
+    optionalPermissions: {
+      marketingUpdates: marketing,
+    },
+    userAgent: options.userAgent ? options.userAgent.slice(0, 200) : undefined,
+  };
+
+  if (!Array.isArray(db.consentRecords)) db.consentRecords = [];
+  db.consentRecords.unshift(record);
+
+  user.termsVersionAccepted = termsVersion;
+  user.privacyVersionAccepted = privacyVersion;
+  user.legalAcceptedAt = nowIso;
+  user.marketingConsent = marketing;
+  user.marketingConsentAt = marketing ? nowIso : undefined;
+  user.optionalPermissions = { marketingUpdates: marketing };
+  return record;
+}
+
 function createInitialSeedData(): DatabaseSchema {
   return {
     adminAccount: null,
@@ -798,6 +947,7 @@ function createInitialSeedData(): DatabaseSchema {
     promoSubmissions: [],
     tickets: [],
     auditLogs: [],
+    consentRecords: [],
     appSettings: { ...DEFAULT_APP_SETTINGS },
     paymentSettings: { ...DEFAULT_PAYMENT_SETTINGS },
   };
@@ -1362,6 +1512,10 @@ function loadDb(): DatabaseSchema {
       db.auditLogs = [];
       dirty = true;
     }
+    if (!Array.isArray(db.consentRecords)) {
+      db.consentRecords = [];
+      dirty = true;
+    }
 
     db.appSettings = {
       ...DEFAULT_APP_SETTINGS,
@@ -1458,6 +1612,11 @@ function toAdminPlayer(db: DatabaseSchema, u: StoredUser) {
     referralEarnings: u.referralEarnings || 0,
     rankTitle: u.rankTitle || 'Contender',
     level: u.level || 1,
+    dateOfBirth: u.dateOfBirth || '',
+    termsVersionAccepted: u.termsVersionAccepted || '',
+    privacyVersionAccepted: u.privacyVersionAccepted || '',
+    legalAcceptedAt: u.legalAcceptedAt || '',
+    marketingConsent: Boolean(u.marketingConsent),
     createdAt: u.createdAt || new Date().toISOString(),
     lastActiveAt: u.lastActiveAt || u.createdAt || new Date().toISOString(),
   };
@@ -1514,6 +1673,9 @@ function toAdminMatch(db: DatabaseSchema, m: UnifiedMatch, index = 0) {
     : undefined;
 
   const cat = (db.categories || []).find((c) => c.id === m.categoryId);
+  const customRule = (m.gameRule || '').trim();
+  const categoryRule = (cat?.gameRule || '').trim();
+  const resolvedRule = customRule || categoryRule || '';
 
   return {
     id: m.id,
@@ -1549,7 +1711,12 @@ function toAdminMatch(db: DatabaseSchema, m: UnifiedMatch, index = 0) {
     inviteCode: m.inviteCode,
     hostUsername: m.hostUsername,
     hostUid: m.hostUid,
-    gameRule: m.gameRule || cat?.gameRule || '',
+    gameRule: customRule,
+    categoryGameRule: categoryRule,
+    resolvedGameRule: resolvedRule,
+    ruleSource: customRule ? ('match' as const) : categoryRule ? ('category' as const) : ('default' as const),
+    ageRestricted: Boolean(m.ageRestricted || getConfiguredMinAge(m.minAge)),
+    minAge: getConfiguredMinAge(m.minAge),
     participants,
   };
 }
@@ -1654,13 +1821,34 @@ function sanitizeMatchesForUser(
       const isJoined = Boolean(userId && (m.joinedUsers || []).some((j) => j.userId === userId));
       const { refunded: _ref, ...clean } = m;
       const cat = categories?.find((c) => c.id === m.categoryId);
-      const resolvedRule = m.gameRule || cat?.gameRule || '';
+      const customRule = (m.gameRule || '').trim();
+      const categoryRule = (cat?.gameRule || '').trim();
+      const resolvedRule = customRule || categoryRule || '';
+      const ruleSource: 'match' | 'category' | 'default' = customRule
+        ? 'match'
+        : categoryRule
+        ? 'category'
+        : 'default';
       if (isJoined || m.status === 'RESULTS') {
-        return { ...clean, gameRule: resolvedRule, roomRevealed: true };
+        return {
+          ...clean,
+          customGameRule: customRule,
+          categoryGameRule: categoryRule,
+          gameRule: resolvedRule,
+          ruleSource,
+          ageRestricted: Boolean(m.ageRestricted || getConfiguredMinAge(m.minAge)),
+          minAge: getConfiguredMinAge(m.minAge),
+          roomRevealed: true,
+        };
       }
       return {
         ...clean,
+        customGameRule: customRule,
+        categoryGameRule: categoryRule,
         gameRule: resolvedRule,
+        ruleSource,
+        ageRestricted: Boolean(m.ageRestricted || getConfiguredMinAge(m.minAge)),
+        minAge: getConfiguredMinAge(m.minAge),
         roomId: '••••••• (Join to Reveal)',
         roomPassword: '•••••••',
         roomRevealed: false,
@@ -2357,6 +2545,7 @@ async function startServer() {
       .map((d, i) => toAdminDeposit(db, d, i));
     const tickets = (db.tickets || []).filter((t) => t.userId === user.id);
     const promoSubmissions = (db.promoSubmissions || []).filter((p) => p.userId === user.id);
+    const consentRecords = (db.consentRecords || []).filter((c) => c.userId === user.id);
 
     res.json({
       player: {
@@ -2366,8 +2555,18 @@ async function startServer() {
         deposits,
         tickets,
         promoSubmissions,
+        consentRecords,
       },
     });
+  });
+
+  app.get('/api/admin/consents', requireAdmin, (req: Request, res: Response) => {
+    const db = loadDb();
+    const userId = typeof req.query.userId === 'string' ? req.query.userId.trim() : '';
+    const all = db.consentRecords || [];
+    const filtered = userId ? all.filter((c) => c.userId === userId) : all;
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ consentRecords: filtered.slice(0, 200) });
   });
 
   // Safe Player Profile & Restriction Editing (never allows overwriting wallet balances directly)
@@ -2660,6 +2859,7 @@ async function startServer() {
   // 4. MATCH MANAGEMENT
   app.get('/api/admin/matches', requireAdmin, (_req: Request, res: Response) => {
     const db = loadDb();
+    res.setHeader('Cache-Control', 'no-store');
     res.json({ matches: db.matches.map((m, idx) => toAdminMatch(db, m, idx)) });
   });
 
@@ -2727,7 +2927,13 @@ async function startServer() {
     const nextNum = Math.max(maxCodeNum + 1, 405 + db.matches.length);
     const labels = formatStartTimeLabel(scheduledAt);
 
+    if (req.body?.gameRule !== undefined && typeof req.body.gameRule !== 'string') {
+      res.status(400).json({ error: 'gameRule must be a string.' });
+      return;
+    }
     const rawGameRule = typeof req.body?.gameRule === 'string' ? req.body.gameRule.trim().slice(0, 8000) : '';
+    const matchMinAge = getConfiguredMinAge(req.body?.minAge);
+    const matchAgeRestricted = Boolean(req.body?.ageRestricted) || Boolean(matchMinAge);
 
     const newMatch: UnifiedMatch = {
       id: `mtc-${Date.now()}`,
@@ -2759,6 +2965,8 @@ async function startServer() {
       rank3Prize,
       bannerUrl: rawBannerUrl || undefined,
       gameRule: rawGameRule || undefined,
+      ageRestricted: matchAgeRestricted || undefined,
+      minAge: matchMinAge,
       resultsStatus: 'NONE',
       joinedUsers: [],
     };
@@ -2868,11 +3076,34 @@ async function startServer() {
       }
     }
     if (req.body?.gameRule !== undefined) {
-      const rawGameRule = String(req.body.gameRule || '').trim().slice(0, 8000);
+      if (typeof req.body.gameRule !== 'string') {
+        res.status(400).json({ error: 'gameRule must be a string.' });
+        return;
+      }
+      const rawGameRule = req.body.gameRule.trim().slice(0, 8000);
       if (!rawGameRule) {
         delete match.gameRule;
       } else {
         match.gameRule = rawGameRule;
+      }
+    }
+    if (req.body?.minAge !== undefined) {
+      const parsedMinAge = getConfiguredMinAge(req.body.minAge);
+      if (parsedMinAge) {
+        match.minAge = parsedMinAge;
+        match.ageRestricted = true;
+      } else {
+        delete match.minAge;
+        if (req.body?.ageRestricted === undefined) {
+          delete match.ageRestricted;
+        }
+      }
+    }
+    if (typeof req.body?.ageRestricted === 'boolean') {
+      if (req.body.ageRestricted || getConfiguredMinAge(match.minAge)) {
+        match.ageRestricted = true;
+      } else {
+        delete match.ageRestricted;
       }
     }
 
@@ -3648,6 +3879,52 @@ async function startServer() {
         : current.maxAddCoins ?? db.paymentSettings.maxAddCoins ?? 10000
     );
 
+    const nextMinAge =
+      req.body?.minAgeRequirement !== undefined
+        ? getConfiguredMinAge(req.body.minAgeRequirement)
+        : current.minAgeRequirement ?? null;
+    if (
+      req.body?.minAgeRequirement !== undefined &&
+      req.body.minAgeRequirement !== null &&
+      req.body.minAgeRequirement !== '' &&
+      nextMinAge === null
+    ) {
+      res.status(400).json({ error: 'Minimum age requirement must be a positive whole number or left blank.' });
+      return;
+    }
+
+    const nextPaymentMinAge =
+      req.body?.paymentMinAge !== undefined
+        ? getConfiguredMinAge(req.body.paymentMinAge)
+        : current.paymentMinAge ?? null;
+    if (
+      req.body?.paymentMinAge !== undefined &&
+      req.body.paymentMinAge !== null &&
+      req.body.paymentMinAge !== '' &&
+      nextPaymentMinAge === null
+    ) {
+      res.status(400).json({ error: 'Payment minimum age requirement must be a positive whole number or left blank.' });
+      return;
+    }
+
+    const nextTermsContent =
+      req.body?.termsContent !== undefined
+        ? String(req.body.termsContent).trim().slice(0, 6000) || DEFAULT_TERMS_CONTENT
+        : current.termsContent || DEFAULT_TERMS_CONTENT;
+    const nextPrivacyContent =
+      req.body?.privacyPolicyContent !== undefined
+        ? String(req.body.privacyPolicyContent).trim().slice(0, 10000) || DEFAULT_PRIVACY_POLICY_CONTENT
+        : current.privacyPolicyContent || DEFAULT_PRIVACY_POLICY_CONTENT;
+    const nextTermsVersion =
+      req.body?.termsVersion !== undefined
+        ? String(req.body.termsVersion).trim().slice(0, 32) || current.termsVersion || '1.0'
+        : current.termsVersion || '1.0';
+    const nextPrivacyVersion =
+      req.body?.privacyVersion !== undefined
+        ? String(req.body.privacyVersion).trim().slice(0, 32) || current.privacyVersion || '1.0'
+        : current.privacyVersion || '1.0';
+    const nowIso = new Date().toISOString();
+
     const next: AppControlSettings = {
       ...current,
       maintenanceMode:
@@ -3687,10 +3964,20 @@ async function startServer() {
         req.body?.aboutContent !== undefined
           ? String(req.body.aboutContent).trim().slice(0, 4000) || DEFAULT_ABOUT_CONTENT
           : current.aboutContent || DEFAULT_ABOUT_CONTENT,
-      termsContent:
-        req.body?.termsContent !== undefined
-          ? String(req.body.termsContent).trim().slice(0, 6000) || DEFAULT_TERMS_CONTENT
-          : current.termsContent || DEFAULT_TERMS_CONTENT,
+      termsContent: nextTermsContent,
+      privacyPolicyContent: nextPrivacyContent,
+      termsVersion: nextTermsVersion,
+      privacyVersion: nextPrivacyVersion,
+      termsUpdatedAt:
+        nextTermsContent !== current.termsContent || nextTermsVersion !== current.termsVersion
+          ? nowIso
+          : current.termsUpdatedAt,
+      privacyUpdatedAt:
+        nextPrivacyContent !== current.privacyPolicyContent || nextPrivacyVersion !== current.privacyVersion
+          ? nowIso
+          : current.privacyUpdatedAt,
+      minAgeRequirement: nextMinAge,
+      paymentMinAge: nextPaymentMinAge,
     };
 
     db.appSettings = next;
@@ -3699,12 +3986,28 @@ async function startServer() {
     db.paymentSettings.minAddCoins = next.minAddCoins ?? db.paymentSettings.minAddCoins;
     db.paymentSettings.maxAddCoins = next.maxAddCoins ?? db.paymentSettings.maxAddCoins;
     db.paymentSettings.coinsPerRupee = next.coinsPerRupee ?? db.paymentSettings.coinsPerRupee;
-    db.paymentSettings.updatedAt = new Date().toISOString();
+    db.paymentSettings.updatedAt = nowIso;
 
     recordAuditLog(db, adminSession, 'UPDATE_APP_SETTINGS', 'settings', 'Updated User App Control settings');
     saveDb(db);
     broadcastLiveEvent({ type: 'settings:updated', appSettings: db.appSettings });
     res.json({ settings: next });
+  });
+
+  app.get('/api/legal', (_req: Request, res: Response) => {
+    const db = loadDb();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      aboutContent: db.appSettings?.aboutContent || DEFAULT_ABOUT_CONTENT,
+      termsContent: db.appSettings?.termsContent || DEFAULT_TERMS_CONTENT,
+      termsVersion: db.appSettings?.termsVersion || '1.0',
+      termsUpdatedAt: db.appSettings?.termsUpdatedAt || null,
+      privacyPolicyContent: db.appSettings?.privacyPolicyContent || DEFAULT_PRIVACY_POLICY_CONTENT,
+      privacyVersion: db.appSettings?.privacyVersion || '1.0',
+      privacyUpdatedAt: db.appSettings?.privacyUpdatedAt || null,
+      minAgeRequirement: getConfiguredMinAge(db.appSettings?.minAgeRequirement),
+      paymentMinAge: getConfiguredMinAge(db.appSettings?.paymentMinAge),
+    });
   });
 
   // 8. HERO BANNERS MANAGEMENT
@@ -3774,6 +4077,7 @@ async function startServer() {
   // 9. TOURNAMENT CATEGORIES MANAGEMENT
   app.get('/api/admin/categories', requireAdmin, (_req: Request, res: Response) => {
     const db = loadDb();
+    res.setHeader('Cache-Control', 'no-store');
     res.json({ categories: db.categories || [] });
   });
 
@@ -3799,6 +4103,10 @@ async function startServer() {
     const rawBannerUrl = String(req.body?.bannerUrl || '').trim();
     if (rawBannerUrl && !isSafeHttpUrl(rawBannerUrl)) {
       res.status(400).json({ error: 'Category banner URL must start with https:// or http://' });
+      return;
+    }
+    if (req.body?.gameRule !== undefined && typeof req.body.gameRule !== 'string') {
+      res.status(400).json({ error: 'gameRule must be a string.' });
       return;
     }
     const rawGameRule = typeof req.body?.gameRule === 'string' ? req.body.gameRule.trim().slice(0, 8000) : '';
@@ -3869,7 +4177,11 @@ async function startServer() {
       }
     }
     if (req.body?.gameRule !== undefined) {
-      const rawGameRule = String(req.body.gameRule || '').trim().slice(0, 8000);
+      if (typeof req.body.gameRule !== 'string') {
+        res.status(400).json({ error: 'gameRule must be a string.' });
+        return;
+      }
+      const rawGameRule = req.body.gameRule.trim().slice(0, 8000);
       if (!rawGameRule) {
         delete cat.gameRule;
       } else {
@@ -4231,6 +4543,7 @@ async function startServer() {
     }
 
     const {
+      fullName,
       firstName,
       lastName,
       username,
@@ -4239,20 +4552,49 @@ async function startServer() {
       email,
       referralCode,
       password,
+      dateOfBirth,
+      acceptedTerms,
+      acceptedPrivacy,
+      acceptedTermsAndPrivacy,
+      termsAccepted,
+      privacyAccepted,
+      marketingConsent,
       inGameName,
       gameUid,
     } = req.body ?? {};
 
-    const cleanFirstName = typeof firstName === 'string' ? firstName.trim() : '';
-    const cleanLastName = typeof lastName === 'string' ? lastName.trim() : '';
-    const cleanUsername = typeof username === 'string' ? username.trim().replace(/\s+/g, '') : '';
-    const cleanUsernameLower = cleanUsername.toLowerCase();
+    const cleanFullName = typeof fullName === 'string' ? fullName.trim() : '';
+    let cleanFirstName = typeof firstName === 'string' ? firstName.trim() : '';
+    let cleanLastName = typeof lastName === 'string' ? lastName.trim() : '';
+    if (!cleanFirstName && cleanFullName) {
+      const parts = cleanFullName.split(/\s+/);
+      cleanFirstName = parts[0] || '';
+      cleanLastName = parts.slice(1).join(' ');
+    }
+
     const cleanCountryCode = typeof countryCode === 'string' && countryCode.trim() ? countryCode.trim() : '+91';
     const cleanMobile = typeof mobile === 'string' ? mobile.replace(/\D/g, '').slice(0, 15) : '';
     const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
 
+    let cleanUsername = typeof username === 'string' ? username.trim().replace(/\s+/g, '') : '';
+    if (!cleanUsername && (cleanFullName || cleanFirstName || cleanEmail)) {
+      const baseRaw = (cleanFullName || cleanFirstName || cleanEmail.split('@')[0] || 'player')
+        .toLowerCase()
+        .replace(/[^a-z0-9_]/g, '')
+        .slice(0, 14);
+      const base = baseRaw.length >= 3 ? baseRaw : `player${baseRaw}`;
+      let candidate = base;
+      let counter = 1;
+      while (db.users.some((u) => u.username.trim().toLowerCase() === candidate.toLowerCase())) {
+        candidate = `${base}${counter}`;
+        counter += 1;
+      }
+      cleanUsername = candidate;
+    }
+    const cleanUsernameLower = cleanUsername.toLowerCase();
+
     if (cleanFirstName.length < 2) {
-      res.status(400).json({ error: 'First name must be at least 2 characters' });
+      res.status(400).json({ error: 'Full name must be at least 2 characters' });
       return;
     }
     if (cleanUsername.length < 3) {
@@ -4263,10 +4605,44 @@ async function startServer() {
       res.status(400).json({ error: 'Please enter a valid email address' });
       return;
     }
+    if (cleanMobile.length < 7) {
+      res.status(400).json({ error: 'Please enter a valid mobile number' });
+      return;
+    }
     if (typeof password !== 'string' || password.length < 6) {
       res.status(400).json({ error: 'Password must be at least 6 characters' });
       return;
     }
+
+    const dobCheck = parseDateOfBirth(dateOfBirth);
+    if (!dobCheck.ok) {
+      res.status(400).json({ error: dobCheck.error, code: 'INVALID_DOB' });
+      return;
+    }
+
+    const configuredMinAge = getConfiguredMinAge(db.appSettings?.minAgeRequirement);
+    if (configuredMinAge && dobCheck.age < configuredMinAge) {
+      res.status(400).json({
+        error: `You must be at least ${configuredMinAge} years old to register on ZoneX Arena.`,
+        code: 'AGE_REQUIREMENT_NOT_MET',
+        requiredAge: configuredMinAge,
+        userAge: dobCheck.age,
+      });
+      return;
+    }
+
+    const hasAcceptedTerms =
+      acceptedTerms === true || termsAccepted === true || acceptedTermsAndPrivacy === true;
+    const hasAcceptedPrivacy =
+      acceptedPrivacy === true || privacyAccepted === true || acceptedTermsAndPrivacy === true;
+    if (!hasAcceptedTerms || !hasAcceptedPrivacy) {
+      res.status(400).json({
+        error: 'You must read and agree to the Terms of Service and Privacy Policy to create an account.',
+        code: 'LEGAL_CONSENT_REQUIRED',
+      });
+      return;
+    }
+
     if (db.users.some((u) => u.username.trim().toLowerCase() === cleanUsernameLower)) {
       res.status(409).json({ error: 'Username is already registered' });
       return;
@@ -4324,12 +4700,14 @@ async function startServer() {
       status: 'Active',
       restricted: false,
       isGuest: false,
+      authProvider: 'password',
       firstName: cleanFirstName.slice(0, 40),
       lastName: cleanLastName.slice(0, 40),
       username: cleanUsername,
       countryCode: cleanCountryCode,
       mobile: cleanMobile,
       email: cleanEmail,
+      dateOfBirth: dobCheck.isoDate,
       referralCode: cleanReferral,
       myReferralCode: `SC${refPrefix}${Math.floor(100 + Math.random() * 899)}`,
       referralProcessed: Boolean(referrer),
@@ -4358,6 +4736,13 @@ async function startServer() {
       createdAt: nowIso,
       lastActiveAt: nowIso,
     };
+
+    const consentRecord = recordUserConsent(db, newUser, {
+      registrationMethod: 'password',
+      marketingConsent: marketingConsent === true,
+      userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : undefined,
+      nowIso,
+    });
 
     db.users.push(newUser);
     if (referrer) {
@@ -4396,9 +4781,299 @@ async function startServer() {
     res.status(201).json({
       token,
       user: sanitizeUserForUserPanel(db, newUser),
+      consentRecord,
       referralApplied: Boolean(referrer),
       referralFriendBonusCredited: friendBonus,
     });
+  });
+
+  app.post('/api/auth/google', async (req: Request, res: Response) => {
+    const db = loadDb();
+    if (db.appSettings?.maintenanceMode) {
+      res.status(503).json({ error: db.appSettings.maintenanceMessage || 'App is currently under maintenance.' });
+      return;
+    }
+
+    const rawIdToken =
+      typeof req.body?.idToken === 'string'
+        ? req.body.idToken.trim()
+        : typeof req.body?.credential === 'string'
+        ? req.body.credential.trim()
+        : '';
+    if (!rawIdToken) {
+      res.status(400).json({ error: 'Google ID token is required.' });
+      return;
+    }
+
+    let tokenInfo: {
+      sub?: string;
+      email?: string;
+      email_verified?: string | boolean;
+      given_name?: string;
+      family_name?: string;
+      name?: string;
+      picture?: string;
+      aud?: string;
+    };
+    try {
+      const verifyRes = await fetch(
+        `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(rawIdToken)}`
+      );
+      if (!verifyRes.ok) {
+        res.status(401).json({ error: 'Invalid or expired Google sign-in token.' });
+        return;
+      }
+      tokenInfo = (await verifyRes.json()) as typeof tokenInfo;
+    } catch {
+      res.status(502).json({ error: 'Unable to verify Google Sign-In token right now.' });
+      return;
+    }
+
+    const configuredAud = (process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || '').trim();
+    if (configuredAud && tokenInfo.aud !== configuredAud) {
+      res.status(401).json({ error: 'Google token audience mismatch.' });
+      return;
+    }
+
+    const email = typeof tokenInfo.email === 'string' ? tokenInfo.email.trim().toLowerCase() : '';
+    const emailVerified = tokenInfo.email_verified === true || tokenInfo.email_verified === 'true';
+    const googleSub = typeof tokenInfo.sub === 'string' ? tokenInfo.sub.trim() : '';
+    if (!email || !emailVerified || !googleSub) {
+      res.status(401).json({ error: 'Verified Google email account is required.' });
+      return;
+    }
+
+    const admins = db.adminAccounts || (db.adminAccount ? [db.adminAccount] : []);
+    if (admins.some((a) => a.email.toLowerCase() === email)) {
+      res.status(403).json({ error: 'Administrator emails cannot sign in as a player account.' });
+      return;
+    }
+
+    const existingUser = db.users.find(
+      (u) => (u.googleId && u.googleId === googleSub) || (u.email && u.email.toLowerCase() === email)
+    );
+    if (existingUser) {
+      if (existingUser.status === 'Banned' && existingUser.role !== 'admin') {
+        res.status(403).json({
+          error: 'Your account has been blocked by Admin. Please contact Customer Support.',
+        });
+        return;
+      }
+      existingUser.googleId = googleSub;
+      existingUser.lastActiveAt = new Date().toISOString();
+      if (!existingUser.avatarUrl && typeof tokenInfo.picture === 'string' && isSafeHttpUrl(tokenInfo.picture)) {
+        existingUser.avatarUrl = tokenInfo.picture;
+      }
+      saveDb(db);
+      const token = createUserToken(db, existingUser.id);
+      res.json({ token, user: sanitizeUserForUserPanel(db, existingUser) });
+      return;
+    }
+
+    if (db.appSettings && db.appSettings.registrationsEnabled === false) {
+      res.status(403).json({ error: 'New player registrations are temporarily paused by Admin.' });
+      return;
+    }
+
+    const {
+      dateOfBirth,
+      mobile,
+      countryCode,
+      acceptedTerms,
+      acceptedPrivacy,
+      acceptedTermsAndPrivacy,
+      termsAccepted,
+      privacyAccepted,
+      marketingConsent,
+    } = req.body ?? {};
+
+    const hasAcceptedTerms =
+      acceptedTerms === true || termsAccepted === true || acceptedTermsAndPrivacy === true;
+    const hasAcceptedPrivacy =
+      acceptedPrivacy === true || privacyAccepted === true || acceptedTermsAndPrivacy === true;
+    const dobCheck = parseDateOfBirth(dateOfBirth);
+    const configuredMinAge = getConfiguredMinAge(db.appSettings?.minAgeRequirement);
+
+    if (!dobCheck.ok || !hasAcceptedTerms || !hasAcceptedPrivacy) {
+      res.status(200).json({
+        requiresRegistrationCompletion: true,
+        missingFields: [
+          ...(!dobCheck.ok ? ['dateOfBirth'] : []),
+          ...(!hasAcceptedTerms || !hasAcceptedPrivacy ? ['legalConsent'] : []),
+        ],
+        googleProfile: {
+          email,
+          fullName: tokenInfo.name || email.split('@')[0],
+          firstName: tokenInfo.given_name || tokenInfo.name?.split(/\s+/)[0] || 'Player',
+          lastName: tokenInfo.family_name || tokenInfo.name?.split(/\s+/).slice(1).join(' ') || '',
+          avatarUrl: tokenInfo.picture || '',
+        },
+        legalConfig: {
+          minAgeRequirement: configuredMinAge,
+          termsVersion: db.appSettings?.termsVersion || '1.0',
+          privacyVersion: db.appSettings?.privacyVersion || '1.0',
+        },
+      });
+      return;
+    }
+
+    if (configuredMinAge && dobCheck.age < configuredMinAge) {
+      res.status(400).json({
+        error: `You must be at least ${configuredMinAge} years old to register on ZoneX Arena.`,
+        code: 'AGE_REQUIREMENT_NOT_MET',
+        requiredAge: configuredMinAge,
+        userAge: dobCheck.age,
+      });
+      return;
+    }
+
+    const cleanCountryCode = typeof countryCode === 'string' && countryCode.trim() ? countryCode.trim() : '+91';
+    const cleanMobile = typeof mobile === 'string' ? mobile.replace(/\D/g, '').slice(0, 15) : '';
+    const cleanCountryDigits = cleanCountryCode.replace(/\D/g, '');
+    if (
+      cleanMobile &&
+      db.users.some((u) => {
+        if (!u.mobile) return false;
+        const uDigits = u.mobile.replace(/\D/g, '');
+        const uFull = `${(u.countryCode || '').replace(/\D/g, '')}${uDigits}`;
+        return uDigits === cleanMobile || uFull === `${cleanCountryDigits}${cleanMobile}`;
+      })
+    ) {
+      res.status(409).json({ error: 'Mobile number is already registered' });
+      return;
+    }
+
+    const baseRaw = (tokenInfo.given_name || tokenInfo.name || email.split('@')[0] || 'player')
+      .toLowerCase()
+      .replace(/[^a-z0-9_]/g, '')
+      .slice(0, 14);
+    const base = baseRaw.length >= 3 ? baseRaw : `player${baseRaw}`;
+    let cleanUsername = base;
+    let counter = 1;
+    while (db.users.some((u) => u.username.trim().toLowerCase() === cleanUsername.toLowerCase())) {
+      cleanUsername = `${base}${counter}`;
+      counter += 1;
+    }
+
+    let newUserId = `user-${crypto.randomUUID().slice(0, 12)}`;
+    while (db.users.some((u) => u.id === newUserId)) {
+      newUserId = `user-${crypto.randomUUID().slice(0, 12)}`;
+    }
+    const randomPassword = crypto.randomBytes(24).toString('base64url');
+    const salt = crypto.randomBytes(16).toString('hex');
+    const refPrefix = cleanUsername.replace(/[^a-zA-Z0-9]/g, '').slice(0, 3).toUpperCase().padEnd(3, 'X');
+    const nowIso = new Date().toISOString();
+
+    const newUser: StoredUser = {
+      id: newUserId,
+      playerUid: nextPlayerUid(db.users),
+      role: 'player',
+      status: 'Active',
+      restricted: false,
+      isGuest: false,
+      googleId: googleSub,
+      authProvider: 'google',
+      firstName: (tokenInfo.given_name || tokenInfo.name?.split(/\s+/)[0] || 'Player').slice(0, 40),
+      lastName: (tokenInfo.family_name || tokenInfo.name?.split(/\s+/).slice(1).join(' ') || '').slice(0, 40),
+      username: cleanUsername,
+      countryCode: cleanCountryCode,
+      mobile: cleanMobile,
+      email,
+      dateOfBirth: dobCheck.isoDate,
+      avatarUrl: typeof tokenInfo.picture === 'string' && isSafeHttpUrl(tokenInfo.picture) ? tokenInfo.picture : undefined,
+      referralCode: '',
+      myReferralCode: `SC${refPrefix}${Math.floor(100 + Math.random() * 899)}`,
+      rankTitle: 'Contender',
+      level: 1,
+      balance: 0,
+      depositedBalance: 0,
+      winningBalance: 0,
+      bonusBalance: 0,
+      coins: 0,
+      payoutsCount: 0,
+      totalWithdrawals: 0,
+      matchesPlayed: 0,
+      matchesWon: 0,
+      totalKilled: 0,
+      amountWon: 0,
+      winRate: 0,
+      darkMode: false,
+      language: 'en',
+      referredCount: 0,
+      referralEarnings: 0,
+      passwordSalt: salt,
+      passwordHash: hashPassword(randomPassword, salt).hash,
+      createdAt: nowIso,
+      lastActiveAt: nowIso,
+    };
+
+    const consentRecord = recordUserConsent(db, newUser, {
+      registrationMethod: 'google',
+      marketingConsent: marketingConsent === true,
+      userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : undefined,
+      nowIso,
+    });
+
+    db.users.push(newUser);
+    saveDb(db);
+    const token = createUserToken(db, newUser.id);
+    res.status(201).json({
+      token,
+      user: sanitizeUserForUserPanel(db, newUser),
+      consentRecord,
+    });
+  });
+
+  app.post('/api/me/consent', requireUserAuth, (req: Request, res: Response) => {
+    const { authedUser: user, authedDb: db } = req as Request & {
+      authedUser: StoredUser;
+      authedDb: DatabaseSchema;
+    };
+    const { acceptedTerms, acceptedPrivacy, acceptedTermsAndPrivacy, marketingConsent } = req.body ?? {};
+    const nowIso = new Date().toISOString();
+
+    if (
+      acceptedTerms !== undefined ||
+      acceptedPrivacy !== undefined ||
+      acceptedTermsAndPrivacy !== undefined
+    ) {
+      const okTerms = acceptedTerms === true || acceptedTermsAndPrivacy === true;
+      const okPrivacy = acceptedPrivacy === true || acceptedTermsAndPrivacy === true;
+      if (!okTerms || !okPrivacy) {
+        res.status(400).json({
+          error: 'Both Terms of Service and Privacy Policy acceptance must be confirmed.',
+        });
+        return;
+      }
+      const nextMarketing =
+        typeof marketingConsent === 'boolean' ? marketingConsent : Boolean(user.marketingConsent);
+      const record = recordUserConsent(db, user, {
+        registrationMethod: 'update',
+        marketingConsent: nextMarketing,
+        userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : undefined,
+        nowIso,
+      });
+      saveDb(db);
+      res.json({
+        user: sanitizeUserForUserPanel(db, user),
+        consentRecord: record,
+      });
+      return;
+    }
+
+    if (typeof marketingConsent === 'boolean') {
+      user.marketingConsent = marketingConsent;
+      user.marketingConsentAt = marketingConsent ? nowIso : undefined;
+      user.optionalPermissions = { ...(user.optionalPermissions || {}), marketingUpdates: marketingConsent };
+      saveDb(db);
+      res.json({
+        user: sanitizeUserForUserPanel(db, user),
+        marketingConsent: user.marketingConsent,
+      });
+      return;
+    }
+
+    res.status(400).json({ error: 'No consent changes supplied.' });
   });
 
   app.post('/api/auth/login', (req: Request, res: Response) => {
@@ -4533,6 +5208,7 @@ async function startServer() {
     });
 
     syncLeaderboardWithUsers(db);
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
       categories: db.categories || [],
       matches: sanitizeMatchesForUser(db.matches, currentUser?.id, db.categories),
@@ -4563,6 +5239,7 @@ async function startServer() {
       user.id,
       db.categories
     );
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
       user: sanitizeUserForUserPanel(db, user),
       transactions,
@@ -4632,7 +5309,14 @@ async function startServer() {
     if (typeof language === 'string' && ['en', 'hi', 'bn', 'mr', 'ta', 'te', 'gu', 'pa'].includes(language)) {
       user.language = language;
     }
-    if (typeof dateOfBirth === 'string') user.dateOfBirth = dateOfBirth.trim().slice(0, 20);
+    if (typeof dateOfBirth === 'string' && dateOfBirth.trim()) {
+      const dobCheck = parseDateOfBirth(dateOfBirth);
+      if (!dobCheck.ok) {
+        res.status(400).json({ error: dobCheck.error, code: 'INVALID_DOB' });
+        return;
+      }
+      user.dateOfBirth = dobCheck.isoDate;
+    }
     if (gender === 'Male' || gender === 'Female') user.gender = gender;
     if (typeof avatarPreset === 'string' && avatarPreset.trim()) {
       user.avatarPreset = avatarPreset.trim().slice(0, 30);
@@ -4723,6 +5407,18 @@ async function startServer() {
     if (!match) {
       res.status(404).json({ error: 'Match not found' });
       return;
+    }
+    const requiredAge = getTournamentRequiredAge(db, match);
+    if (requiredAge) {
+      const dobCheck = parseDateOfBirth(user.dateOfBirth);
+      if (!dobCheck.ok || dobCheck.age < requiredAge) {
+        res.status(403).json({
+          error: `Age restriction: You must be at least ${requiredAge} years old to join this tournament.`,
+          code: 'AGE_RESTRICTED_TOURNAMENT',
+          requiredAge,
+        });
+        return;
+      }
     }
     if (match.status !== 'UPCOMING' && match.status !== 'ONGOING') {
       res.status(400).json({ error: 'Match registration is closed' });
@@ -4856,6 +5552,18 @@ async function startServer() {
       });
       return;
     }
+    const requiredAge = getTournamentRequiredAge(db);
+    if (requiredAge) {
+      const dobCheck = parseDateOfBirth(user.dateOfBirth);
+      if (!dobCheck.ok || dobCheck.age < requiredAge) {
+        res.status(403).json({
+          error: `Age restriction: Private contests require players to be at least ${requiredAge} years old.`,
+          code: 'AGE_RESTRICTED_TOURNAMENT',
+          requiredAge,
+        });
+        return;
+      }
+    }
     const { action, inviteCode, title, teamType, entryFee, map } = req.body ?? {};
     if (action === 'join_by_code') {
       if (typeof inviteCode !== 'string' || !inviteCode.trim()) {
@@ -4940,6 +5648,18 @@ async function startServer() {
         error: user.restrictionReason || 'Your account has a restriction placed by Admin.',
       });
       return;
+    }
+    const requiredPaymentAge = getPaymentRequiredAge(db);
+    if (requiredPaymentAge) {
+      const dobCheck = parseDateOfBirth(user.dateOfBirth);
+      if (!dobCheck.ok || dobCheck.age < requiredPaymentAge) {
+        res.status(403).json({
+          error: `Age restriction: Payment features require users to be at least ${requiredPaymentAge} years old.`,
+          code: 'AGE_RESTRICTED_PAYMENT',
+          requiredAge: requiredPaymentAge,
+        });
+        return;
+      }
     }
 
     const amount = Math.floor(Number(req.body?.amount) || 0);
@@ -5033,6 +5753,18 @@ async function startServer() {
         error: user.restrictionReason || 'Withdrawals are currently restricted on your account.',
       });
       return;
+    }
+    const requiredPaymentAge = getPaymentRequiredAge(db);
+    if (requiredPaymentAge) {
+      const dobCheck = parseDateOfBirth(user.dateOfBirth);
+      if (!dobCheck.ok || dobCheck.age < requiredPaymentAge) {
+        res.status(403).json({
+          error: `Age restriction: Withdrawals and payment features require users to be at least ${requiredPaymentAge} years old.`,
+          code: 'AGE_RESTRICTED_PAYMENT',
+          requiredAge: requiredPaymentAge,
+        });
+        return;
+      }
     }
 
     const minW = Math.max(1, db.appSettings.minWithdrawal || 20);
@@ -5256,9 +5988,20 @@ async function startServer() {
       const verified = verifyUserToken(db, header.slice(7).trim());
       if (verified) user = db.users.find((u) => u.id === verified.userId && u.status === 'Active');
     }
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
       player: user ? toAdminPlayer(db, user) : null,
-      matches: sanitizeMatchesForUser(db.matches, user?.id, db.categories).map((m, i) => toAdminMatch(db, m as UnifiedMatch, i)),
+      matches: sanitizeMatchesForUser(db.matches, user?.id, db.categories).map((m, i) => {
+        const am = toAdminMatch(db, m as UnifiedMatch, i);
+        return {
+          ...am,
+          customGameRule: m.customGameRule,
+          categoryGameRule: m.categoryGameRule,
+          gameRule: m.gameRule,
+          resolvedGameRule: m.gameRule,
+          ruleSource: m.ruleSource,
+        };
+      }),
       leaderboard: db.leaderboard || [],
       withdrawals: user ? db.withdrawals.filter((w) => w.userId === user.id).map((w, i) => toAdminWithdrawal(db, w, i)) : [],
       deposits: user ? db.deposits.filter((d) => d.userId === user.id).map((d, i) => toAdminDeposit(db, d, i)) : [],

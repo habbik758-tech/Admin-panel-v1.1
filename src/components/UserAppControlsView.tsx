@@ -85,6 +85,11 @@ export const UserAppControlsView: React.FC<UserAppControlsViewProps> = ({
     promoChallengeReward: 250,
     aboutContent: '',
     termsContent: '',
+    privacyPolicyContent: '',
+    termsVersion: '1.0',
+    privacyVersion: '1.0',
+    minAgeRequirement: null,
+    paymentMinAge: null,
   });
   const [numericSettings, setNumericSettings] = useState({
     minWithdrawal: '',
@@ -92,6 +97,8 @@ export const UserAppControlsView: React.FC<UserAppControlsViewProps> = ({
     referralFriendBonus: '',
     referralOwnerBonus: '',
     promoChallengeReward: '',
+    minAgeRequirement: '',
+    paymentMinAge: '',
   });
   const [savingSettings, setSavingSettings] = useState(false);
   const [upiControlsExpanded, setUpiControlsExpanded] = useState(false);
@@ -210,6 +217,12 @@ export const UserAppControlsView: React.FC<UserAppControlsViewProps> = ({
             referralFriendBonus: d.settings.referralFriendBonus > 0 ? String(d.settings.referralFriendBonus) : '',
             referralOwnerBonus: d.settings.referralOwnerBonus > 0 ? String(d.settings.referralOwnerBonus) : '',
             promoChallengeReward: d.settings.promoChallengeReward > 0 ? String(d.settings.promoChallengeReward) : '',
+            minAgeRequirement:
+              d.settings.minAgeRequirement && d.settings.minAgeRequirement > 0
+                ? String(d.settings.minAgeRequirement)
+                : '',
+            paymentMinAge:
+              d.settings.paymentMinAge && d.settings.paymentMinAge > 0 ? String(d.settings.paymentMinAge) : '',
           });
         }
       }
@@ -248,6 +261,12 @@ export const UserAppControlsView: React.FC<UserAppControlsViewProps> = ({
     try {
       const minWd = Math.max(1, Number(numericSettings.minWithdrawal) || 1);
       const maxWd = Math.max(minWd, Number(numericSettings.maxWithdrawal) || minWd);
+      const parsedMinAge = numericSettings.minAgeRequirement.trim()
+        ? Math.max(1, Math.min(100, Math.floor(Number(numericSettings.minAgeRequirement) || 0)))
+        : null;
+      const parsedPayAge = numericSettings.paymentMinAge.trim()
+        ? Math.max(1, Math.min(100, Math.floor(Number(numericSettings.paymentMinAge) || 0)))
+        : null;
       const payload: AppControlSettings = {
         ...settings,
         minWithdrawal: minWd,
@@ -255,6 +274,8 @@ export const UserAppControlsView: React.FC<UserAppControlsViewProps> = ({
         referralFriendBonus: Math.max(0, Number(numericSettings.referralFriendBonus) || 0),
         referralOwnerBonus: Math.max(0, Number(numericSettings.referralOwnerBonus) || 0),
         promoChallengeReward: Math.max(0, Number(numericSettings.promoChallengeReward) || 0),
+        minAgeRequirement: parsedMinAge,
+        paymentMinAge: parsedPayAge,
       };
       const res = await fetch('/api/admin/settings', {
         method: 'PUT',
@@ -277,6 +298,14 @@ export const UserAppControlsView: React.FC<UserAppControlsViewProps> = ({
           referralFriendBonus: data.settings.referralFriendBonus > 0 ? String(data.settings.referralFriendBonus) : '',
           referralOwnerBonus: data.settings.referralOwnerBonus > 0 ? String(data.settings.referralOwnerBonus) : '',
           promoChallengeReward: data.settings.promoChallengeReward > 0 ? String(data.settings.promoChallengeReward) : '',
+          minAgeRequirement:
+            data.settings.minAgeRequirement && data.settings.minAgeRequirement > 0
+              ? String(data.settings.minAgeRequirement)
+              : '',
+          paymentMinAge:
+            data.settings.paymentMinAge && data.settings.paymentMinAge > 0
+              ? String(data.settings.paymentMinAge)
+              : '',
         });
         showToast('User Panel settings & content saved.');
         onDataChanged();
@@ -1129,7 +1158,7 @@ export const UserAppControlsView: React.FC<UserAppControlsViewProps> = ({
                 )}
               </div>
 
-              {/* Editable About, Terms & Maintenance Message */}
+              {/* Editable Age Confirmation, About, Terms & Privacy Policy */}
               <div className="bg-[#0f1624] border border-slate-800 rounded-xl p-4 sm:p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <button
@@ -1140,10 +1169,10 @@ export const UserAppControlsView: React.FC<UserAppControlsViewProps> = ({
                     <FileText className="w-4 h-4 text-cyan-400 shrink-0" />
                     <div>
                       <h3 className="text-sm font-semibold text-white group-hover:text-cyan-300 transition-colors">
-                        Maintenance Banner, About Us &amp; Terms Content
+                        Age Confirmation, Terms, Privacy Policy &amp; Maintenance Banner
                       </h3>
                       <p className="text-xs text-slate-400 mt-0.5">
-                        Customize legal pages and maintenance notice served via User Panel bootstrap API
+                        Configure owner minimum age rules, legal document versions, and content served to User Panel
                       </p>
                     </div>
                   </button>
@@ -1169,6 +1198,47 @@ export const UserAppControlsView: React.FC<UserAppControlsViewProps> = ({
 
                 {pagesExpanded && (
                   <div className="space-y-4 pt-1">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                          Minimum Age Requirement (Years)
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={100}
+                          value={numericSettings.minAgeRequirement}
+                          onChange={(e) =>
+                            setNumericSettings({ ...numericSettings, minAgeRequirement: e.target.value })
+                          }
+                          placeholder="Unset (leave blank unless configured)"
+                          className="w-full min-h-[42px] px-3.5 py-2 text-sm bg-[#090d16] border border-slate-800 rounded-xl text-white focus:outline-none focus:border-cyan-500"
+                        />
+                        <p className="text-[11px] text-slate-500 mt-1">
+                          Enforced on signup &amp; tournaments when configured by app owner.
+                        </p>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                          Payment Features Minimum Age (Years)
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={100}
+                          value={numericSettings.paymentMinAge}
+                          onChange={(e) =>
+                            setNumericSettings({ ...numericSettings, paymentMinAge: e.target.value })
+                          }
+                          placeholder="Unset (optional)"
+                          className="w-full min-h-[42px] px-3.5 py-2 text-sm bg-[#090d16] border border-slate-800 rounded-xl text-white focus:outline-none focus:border-cyan-500"
+                        />
+                        <p className="text-[11px] text-slate-500 mt-1">
+                          Enforced on UPI deposits and withdrawals when configured.
+                        </p>
+                      </div>
+                    </div>
+
                     <div>
                       <label className="block text-xs font-medium text-slate-300 mb-1.5">
                         Maintenance Banner Message
@@ -1193,15 +1263,55 @@ export const UserAppControlsView: React.FC<UserAppControlsViewProps> = ({
                         className="w-full px-3.5 py-2 text-xs bg-[#090d16] border border-slate-800 rounded-xl text-slate-200 focus:outline-none focus:border-cyan-500"
                       />
                     </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                        Terms &amp; Conditions Content
-                      </label>
+
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="block text-xs font-medium text-slate-300">
+                          Terms &amp; Conditions Content
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] text-slate-400">Version:</span>
+                          <input
+                            type="text"
+                            maxLength={32}
+                            value={settings.termsVersion || '1.0'}
+                            onChange={(e) => setSettings({ ...settings, termsVersion: e.target.value })}
+                            placeholder="1.0"
+                            className="w-24 px-2.5 py-1 text-xs font-mono bg-[#090d16] border border-slate-800 rounded-lg text-white focus:outline-none focus:border-cyan-500"
+                          />
+                        </div>
+                      </div>
                       <textarea
                         rows={5}
                         value={settings.termsContent || ''}
                         onChange={(e) => setSettings({ ...settings, termsContent: e.target.value })}
                         placeholder="Enter platform Terms & Conditions, anti-cheat rules, and withdrawal guidelines..."
+                        className="w-full px-3.5 py-2 text-xs bg-[#090d16] border border-slate-800 rounded-xl text-slate-200 focus:outline-none focus:border-cyan-500"
+                      />
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="block text-xs font-medium text-slate-300">
+                          Privacy Policy Content
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] text-slate-400">Version:</span>
+                          <input
+                            type="text"
+                            maxLength={32}
+                            value={settings.privacyVersion || '1.0'}
+                            onChange={(e) => setSettings({ ...settings, privacyVersion: e.target.value })}
+                            placeholder="1.0"
+                            className="w-24 px-2.5 py-1 text-xs font-mono bg-[#090d16] border border-slate-800 rounded-lg text-white focus:outline-none focus:border-cyan-500"
+                          />
+                        </div>
+                      </div>
+                      <textarea
+                        rows={5}
+                        value={settings.privacyPolicyContent || ''}
+                        onChange={(e) => setSettings({ ...settings, privacyPolicyContent: e.target.value })}
+                        placeholder="Enter platform Privacy Policy covering account data, Date of Birth verification, and consent..."
                         className="w-full px-3.5 py-2 text-xs bg-[#090d16] border border-slate-800 rounded-xl text-slate-200 focus:outline-none focus:border-cyan-500"
                       />
                     </div>

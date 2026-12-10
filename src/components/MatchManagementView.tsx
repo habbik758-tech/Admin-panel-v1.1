@@ -57,6 +57,8 @@ interface MatchFormState {
   isPrivate: boolean;
   inviteCode: string;
   gameRule: string;
+  ageRestricted: boolean;
+  minAge: string;
 }
 
 const DEFAULT_FORM: MatchFormState = {
@@ -80,6 +82,8 @@ const DEFAULT_FORM: MatchFormState = {
   isPrivate: false,
   inviteCode: '',
   gameRule: '',
+  ageRestricted: false,
+  minAge: '',
 };
 
 export const MatchManagementView: React.FC<MatchManagementViewProps> = ({
@@ -200,6 +204,8 @@ export const MatchManagementView: React.FC<MatchManagementViewProps> = ({
       isPrivate: Boolean(match.isPrivate),
       inviteCode: match.inviteCode || '',
       gameRule: match.gameRule || '',
+      ageRestricted: Boolean(match.ageRestricted),
+      minAge: match.minAge && match.minAge > 0 ? String(match.minAge) : '',
     });
     setIsFormOpen(true);
   };
@@ -242,6 +248,8 @@ export const MatchManagementView: React.FC<MatchManagementViewProps> = ({
           isPrivate: Boolean(form.isPrivate),
           inviteCode: form.isPrivate ? form.inviteCode.trim().toUpperCase() : undefined,
           gameRule: form.gameRule.trim(),
+          ageRestricted: Boolean(form.ageRestricted),
+          minAge: form.minAge.trim() ? Math.max(1, Math.min(100, Math.floor(Number(form.minAge) || 0))) : null,
         }),
       });
 
@@ -1227,29 +1235,86 @@ export const MatchManagementView: React.FC<MatchManagementViewProps> = ({
                 )}
               </div>
 
+              {/* Optional Age Restriction Override */}
+              <div className="p-3 bg-[#090d16] border border-slate-800 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <label className="flex items-center gap-2 text-xs text-cyan-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.ageRestricted}
+                    onChange={(e) => setForm({ ...form, ageRestricted: e.target.checked })}
+                    className="w-4 h-4 accent-cyan-500"
+                  />
+                  <span>Age-Restricted Tournament (Optional Override)</span>
+                </label>
+                {form.ageRestricted && (
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={form.minAge}
+                    onChange={(e) => setForm({ ...form, minAge: e.target.value })}
+                    placeholder="Min age (e.g. 18)"
+                    className="sm:w-48 min-h-[38px] px-3 py-1.5 text-xs font-mono bg-[#0f1624] border border-slate-700 rounded-lg text-white"
+                  />
+                )}
+              </div>
+
               {/* Match Game Rule */}
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-1.5">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
                   <label className="block text-xs font-medium text-amber-400 uppercase tracking-wider">
-                    GAME RULE (Match Specific / Category Inherited)
+                    GAME RULE (Match-Specific Override)
                   </label>
-                  <button
-                    type="button"
-                    onClick={() => setIsRuleFullScreen(true)}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-300 hover:text-amber-200 cursor-pointer"
-                  >
-                    <Maximize2 className="w-3.5 h-3.5" />
-                    <span>Full Screen</span>
-                  </button>
+                  <div className="flex items-center gap-2">
+                    {form.gameRule.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => setForm({ ...form, gameRule: '' })}
+                        className="text-[11px] font-medium text-slate-400 hover:text-red-300 cursor-pointer"
+                      >
+                        Clear Override
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setIsRuleFullScreen(true)}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-300 hover:text-amber-200 cursor-pointer"
+                    >
+                      <Maximize2 className="w-3.5 h-3.5" />
+                      <span>Full Screen</span>
+                    </button>
+                  </div>
                 </div>
                 <textarea
                   rows={3}
                   maxLength={8000}
                   value={form.gameRule}
                   onChange={(e) => setForm({ ...form, gameRule: e.target.value })}
-                  placeholder="Enter match rules (or leave blank to inherit from selected Category's GAME RULE)..."
+                  placeholder="Leave blank to inherit from the selected Category's GAME RULE..."
                   className="w-full px-3.5 py-2 text-xs bg-[#090d16] border border-slate-800 rounded-xl text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-500"
                 />
+                {(() => {
+                  const selectedCat = categories.find((c) => c.id === form.categoryId);
+                  if (form.gameRule.trim()) {
+                    return (
+                      <p className="text-[11px] text-emerald-400">
+                        Priority 1 active: Custom match-specific rule will be shown to players.
+                      </p>
+                    );
+                  }
+                  if (selectedCat?.gameRule?.trim()) {
+                    return (
+                      <p className="text-[11px] text-amber-300/90 line-clamp-2">
+                        Priority 2 active: Inheriting rule from category &ldquo;{selectedCat.title}&rdquo; — {selectedCat.gameRule}
+                      </p>
+                    );
+                  }
+                  return (
+                    <p className="text-[11px] text-slate-500">
+                      Priority 3 active: Both match and category rules are empty; User Panel default rules will appear.
+                    </p>
+                  );
+                })()}
               </div>
 
               <div className="pt-3 border-t border-slate-800 flex items-center justify-end gap-3">

@@ -35,8 +35,29 @@ export interface Player {
   referralEarnings?: number;
   rankTitle?: string;
   level?: number;
+  dateOfBirth?: string;
+  termsVersionAccepted?: string;
+  privacyVersionAccepted?: string;
+  legalAcceptedAt?: string;
+  marketingConsent?: boolean;
   createdAt: string;
   lastActiveAt: string;
+}
+
+export interface ConsentRecord {
+  id: string;
+  userId: string;
+  registrationMethod: 'password' | 'google' | 'guest' | 'update';
+  acceptedTerms: boolean;
+  termsVersion: string;
+  acceptedPrivacy: boolean;
+  privacyVersion: string;
+  acceptedAt: string;
+  marketingConsent: boolean;
+  marketingConsentAt?: string;
+  optionalPermissions?: {
+    marketingUpdates?: boolean;
+  };
 }
 
 export interface PlayerDetails extends Player {
@@ -56,6 +77,7 @@ export interface PlayerDetails extends Player {
   deposits: DepositRequest[];
   tickets: SupportTicket[];
   promoSubmissions: PromoSubmission[];
+  consentRecords?: ConsentRecord[];
 }
 
 export type MatchStatus = 'upcoming' | 'active' | 'completed' | 'cancelled';
@@ -106,6 +128,11 @@ export interface Match {
   hostUsername?: string;
   hostUid?: string;
   gameRule?: string;
+  categoryGameRule?: string;
+  resolvedGameRule?: string;
+  ruleSource?: 'match' | 'category' | 'default';
+  ageRestricted?: boolean;
+  minAge?: number | null;
   participants: MatchParticipant[];
 }
 
@@ -191,6 +218,13 @@ export interface AppControlSettings {
   autoVerifyDeposits?: boolean;
   aboutContent?: string;
   termsContent?: string;
+  privacyPolicyContent?: string;
+  termsVersion?: string;
+  privacyVersion?: string;
+  termsUpdatedAt?: string;
+  privacyUpdatedAt?: string;
+  minAgeRequirement?: number | null;
+  paymentMinAge?: number | null;
 }
 
 export type CategoryArtVariant = 'battle' | 'headshot' | 'yellow' | 'promo';
